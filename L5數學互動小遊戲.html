@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>幾何魔法學園 - 立體形體測驗</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Comic+Neue:wght@700&display=swap');
+  body { margin: 0; padding: 0; background-color: #87CEEB; font-family: 'Comic Neue', cursive; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; }
+  #game-container { position: relative; width: 800px; height: 600px; background: white; border-radius: 20px; box-shadow: 0 15px 0 #5f9ea0, 0 20px 20px rgba(0,0,0,0.3); border: 8px solid #4682B4; overflow: hidden; }
+  canvas { position: absolute; top: 0; left: 0; z-index: 1; pointer-events: none; }
+  #ui-layer { position: absolute; z-index: 2; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 40px; box-sizing: border-box; }
+  .hidden { display: none !important; }
+  h1 { font-size: 2.5em; color: #FF4500; text-shadow: 2px 2px 0 #FFD700; margin-bottom: 10px; }
+  #question-text { font-size: 1.8em; color: #333; background: #fff8dc; padding: 20px; border-radius: 15px; border: 4px dashed #FF6347; text-align: center; width: 80%; margin-bottom: 30px; }
+  .options-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; width: 80%; }
+  .btn { background-color: #32CD32; color: white; border: none; padding: 15px 20px; font-size: 1.4em; font-family: inherit; border-radius: 12px; cursor: pointer; box-shadow: 0 6px 0 #228B22; transition: all 0.1s; }
+  .btn:active { transform: translateY(6px); box-shadow: none; }
+  .btn.wrong { background-color: #FF6347; box-shadow: 0 6px 0 #B22222; }
+  .btn.correct { background-color: #1E90FF; box-shadow: 0 6px 0 #0000CD; }
+  #feedback { margin-top: 20px; font-size: 1.5em; font-weight: bold; min-height: 40px; }
+  #controls { margin-top: 20px; display: flex; gap: 15px; }
+  .nav-btn { background-color: #FFA500; border: none; padding: 10px 20px; border-radius: 10px; cursor: pointer; color: white; font-weight: bold; font-family: inherit; font-size: 1.2em; box-shadow: 0 4px 0 #CC8400; }
+  .nav-btn:active { transform: translateY(4px); box-shadow: none; }
+  #score-board { position: absolute; top: 15px; right: 20px; font-size: 1.5em; color: #4B0082; background: #E6E6FA; padding: 5px 15px; border-radius: 10px; border: 2px solid #8A2BE2; }
+</style>
+</head>
+<body>
+
+<div id="game-container">
+  <canvas id="bg-canvas" width="800" height="600"></canvas>
+  <div id="ui-layer">
+    <div id="score-board">分數: <span id="score">0</span></div>
+    <h1 id="title">幾何魔法學園</h1>
+    <div id="question-text">準備好接受立體形體的挑戰了嗎？</div>
+    
+    <div class="options-grid" id="options">
+      <button class="btn" onclick="startGame()">開始遊戲</button>
+    </div>
+
+    <div id="feedback"></div>
+
+    <div id="controls" class="hidden">
+      <button class="nav-btn" onclick="prevQuestion()">⬅ 上一題</button>
+      <button class="nav-btn" onclick="nextQuestion()">下一題 ➡</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Simple Audio synthesis for feedback
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = new AudioContext();
+  function playSound(type) {
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    
+    if (type === 'correct') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5
+      osc.frequency.exponentialRampToValueAtTime(1046.5, audioCtx.currentTime + 0.1); // C6
+      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+    } else {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.2);
+      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+    }
+  }
+
+  // Draw simple hand-drawn style background elements on canvas
+  const cvs = document.getElementById('bg-canvas');
+  const ctx = cvs.getContext('2d');
+  function drawBackground() {
+    ctx.clearRect(0, 0, cvs.width, cvs.height);
+    ctx.strokeStyle = '#D3D3D3';
+    ctx.lineWidth = 2;
+    // Draw some floating geometric shapes
+    for(let i=0; i<10; i++) {
+      ctx.beginPath();
+      let x = Math.random() * 800;
+      let y = Math.random() * 600;
+      let s = Math.random() * 40 + 20;
+      if (i%3===0) { ctx.rect(x, y, s, s); } 
+      else if(i%3===1) { ctx.arc(x, y, s/2, 0, Math.PI*2); }
+      else { ctx.moveTo(x, y); ctx.lineTo(x+s, y); ctx.lineTo(x+s/2, y-s); ctx.closePath(); }
+      ctx.stroke();
+    }
+  }
+
+  const questions = [
+    { q: "長方體中相鄰的面，互相有什麼關係？", a: ["垂直", "平行", "重合", "沒有關係"], correct: 0, exp: "相鄰的面有一條邊相接，且互相垂直。" },
+    { q: "有兩個全等圓形底面，且互相平行的形體是？", a: ["圓錐", "圓柱", "球體", "三角柱"], correct: 1, exp: "圓柱上下各有一個全等的圓形底面。" },
+    { q: "角錐的側面都是什麼形狀？", a: ["長方形", "正方形", "三角形", "圓形"], correct: 2, exp: "角錐除了底面外，側面都是三角形。" },
+    { q: "把球從各個方向平平的切開，切開後的面是什麼形狀？", a: ["橢圓形", "半圓形", "圓形", "不規則形"], correct: 2, exp: "球的任何切面都是圓形。" },
+    { q: "圓柱側面展開後，不可能出現什麼形狀？", a: ["長方形", "平行四邊形", "三角形", "都不可能"], correct: 2, exp: "依剪法不同，圓柱側面展開可是長方形或平行四邊形。" },
+    { q: "五角柱共有幾個底面？", a: ["1個", "2個", "5個", "7個"], correct: 1, exp: "所有角柱都有上、下 2 個底面。" },
+    { q: "關於球的切面，下列敘述何者正確？", a: ["所有切面一樣大", "通過球心的切面最小", "通過球心的切面是最大的圓", "切面不一定是圓"], correct: 2, exp: "通過球心切開的平面是最大的圓。" },
+    { q: "三角柱的所有邊數是底面邊數的幾倍？", a: ["1倍", "2倍", "3倍", "4倍"], correct: 2, exp: "上下底各3條，側邊3條，共3倍。" },
+    { q: "角錐的側面和底面會互相垂直嗎？", a: ["一定會", "一定不會", "不一定", "只有三角錐會"], correct: 1, exp: "角錐的側面往頂端集中，不會和底面垂直。" },
+    { q: "正方體有幾組相對的面互相平行？", a: ["2組", "3組", "4組", "6組"], correct: 1, exp: "正方體有6個面，兩兩相對，共3組平行面。" }
+  ];
+
+  let currentQ = 0;
+  let score = 0;
+  let answered = new Array(questions.length).fill(false);
+
+  function startGame() {
+    drawBackground();
+    document.getElementById('title').classList.add('hidden');
+    document.getElementById('controls').classList.remove('hidden');
+    currentQ = 0;
+    score = 0;
+    answered.fill(false);
+    updateScore();
+    showQuestion();
+  }
+
+  function showQuestion() {
+    const qData = questions[currentQ];
+    document.getElementById('question-text').innerText = `Q${currentQ+1}: ` + qData.q;
+    const optionsDiv = document.getElementById('options');
+    optionsDiv.innerHTML = '';
+    document.getElementById('feedback').innerText = '';
+    document.getElementById('feedback').style.color = 'black';
+
+    qData.a.forEach((opt, index) => {
+      const btn = document.createElement('button');
+      btn.className = 'btn';
+      btn.innerText = opt;
+      btn.onclick = () => checkAnswer(index, btn);
+      if(answered[currentQ]) btn.disabled = true;
+      optionsDiv.appendChild(btn);
+    });
+  }
+
+  function checkAnswer(index, btnEl) {
+    if(answered[currentQ]) return;
+    answered[currentQ] = true;
+    const qData = questions[currentQ];
+    const optionsDiv = document.getElementById('options');
+    Array.from(optionsDiv.children).forEach(btn => btn.disabled = true);
+
+    if (index === qData.correct) {
+      playSound('correct');
+      btnEl.classList.add('correct');
+      document.getElementById('feedback').innerText = "⭕ 答對了！" + qData.exp;
+      document.getElementById('feedback').style.color = '#1E90FF';
+      score += 10;
+      updateScore();
+    } else {
+      playSound('wrong');
+      btnEl.classList.add('wrong');
+      optionsDiv.children[qData.correct].classList.add('correct'); // Show correct
+      document.getElementById('feedback').innerText = "❌ 答錯了！" + qData.exp;
+      document.getElementById('feedback').style.color = '#FF4500';
+    }
+  }
+
+  function nextQuestion() {
+    if(currentQ < questions.length - 1) { currentQ++; showQuestion(); }
+  }
+  function prevQuestion() {
+    if(currentQ > 0) { currentQ--; showQuestion(); }
+  }
+  function updateScore() {
+    document.getElementById('score').innerText = score;
+  }
+</script>
+</body>
+</html>
